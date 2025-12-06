@@ -1,4 +1,4 @@
-// server.js
+// server.js (Vercel-compatible)
 const express = require('express');
 const http = require('http');
 const path = require('path');
@@ -8,8 +8,12 @@ const fs = require('fs');
 const { Server } = require('socket.io');
 
 const app = express();
+
+// نجهز سيرفر HTTP عادي + Socket.IO لكن **بدون listen**
 const server = http.createServer(app);
-const io = new Server(server);
+const io = new Server(server, {
+  path: '/socket.io'
+});
 
 // مسارات المجلدات
 const PUBLIC_DIR = path.join(__dirname, 'public');
@@ -82,7 +86,6 @@ io.on('connection', (socket) => {
 });
 
 // ===== مسار رفع ملف "موجّه" لجهاز معيّن =====
-// الحقل في الفورم اسمه "file" + حقل targetPeerId + fromPeerId
 app.post('/upload-peer', upload.single('file'), (req, res) => {
   const targetPeerId = req.body.targetPeerId;
   const fromPeerId = req.body.fromPeerId;
@@ -104,7 +107,7 @@ app.post('/upload-peer', upload.single('file'), (req, res) => {
   io.to(targetPeerId).emit('file-received', {
     fromName: (fromPeer && fromPeer.name) || 'جهاز مجهول',
     url: fileUrl,
-    downloadUrl, // 👈 مهم
+    downloadUrl,
     originalName: req.file.originalname,
     size: req.file.size
   });
@@ -119,20 +122,17 @@ app.post('/upload-peer', upload.single('file'), (req, res) => {
   });
 });
 
-// مسار تحميل إجباري (المتصفح يتعامل معه كـ download)
+// مسار تحميل إجباري
 app.get('/download/:filename', (req, res) => {
   const filePath = path.join(UPLOAD_DIR, req.params.filename);
   if (!fs.existsSync(filePath)) {
     return res.status(404).send('الملف غير موجود');
   }
-  // res.download يضيف هيدر Content-Disposition: attachment
   res.download(filePath);
 });
 
-const PORT = 8080;
-
-// يخلي السيرفر يسمع على كل الشبكة (عشان يشتغل على الواي فاي)
-server.listen(PORT, '0.0.0.0', () => {
-  console.log(`Server on:  http://localhost:${PORT}`);
-  console.log(`LAN URL :  http://192.168.0.142:${PORT}  (لو هذا فعلاً IP جهازك)`);
-});
+// 👈 أهم شيء في Vercel: **ما فيه server.listen**
+// بداله نصدّر handler يتعامل مع كل request
+module.exports = (req, res) => {
+  server.emit('request', req, res);
+};
